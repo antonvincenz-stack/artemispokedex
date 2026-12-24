@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Artemis Pokedex</title>
-<meta name="claude:search" content="A Pokemon TCG want-list gallery. Four tabs hold the sets being chased: Sabrina Vintage, Sabrina Vintage JP, Poliwhirl and Cloyster. Each tab shows card sleeves in a binder-style grid with a progress bar, and a card gets a gold FOUND ribbon when it is marked as acquired. Light bluish off-white look with navy headings, black buttons, a matte crimson count for cards still hunting and a matte teal count for cards found.">
+<meta name="claude:search" content="A Pokemon TCG want-list gallery. Four tabs hold the collections being chased: Sabrina, Natsume, Poliwhirl and Cloyster, each split into sections by set or era. Each tab shows card sleeves in a binder-style grid with a progress bar, and a card gets a teal FOUND ribbon when it is marked as acquired. Light bluish off-white look with navy headings, black buttons, a matte crimson count for cards still hunting and a matte teal count for cards found.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -100,6 +100,9 @@
   .grid{ display:grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap:20px; }
   .pocket{ background: var(--surface); border:1px solid var(--line); border-radius:14px; padding:10px; display:flex; flex-direction:column; min-width:0; }
   .pocket{ box-shadow: 0 1px 2px rgba(27,33,48,0.06); }
+  .pocket{ cursor:pointer; }
+  button.sleeve{ appearance:none; width:100%; padding:8px; cursor:pointer; font-family: var(--font-mono); }
+  .era{ display:inline-block; font-family: var(--font-mono); font-size:10.5px; font-weight:600; letter-spacing:.04em; border:1px solid rgba(27,33,48,.32); border-radius:99px; padding:2px 8px; margin-bottom:7px; color: var(--navy); }
   .pocket:hover{ border-color: rgba(13,16,23,0.4); }
   .sleeve{
     position:relative; aspect-ratio: 5/7; border-radius:9px; overflow:hidden;
@@ -141,6 +144,12 @@
   .empty h3{ font-family: var(--font-display); font-weight:600; font-size:20px; color: var(--navy); margin:0 0 6px; }
   .empty p{ margin:0 auto 16px; max-width:42ch; font-size:14px; }
 
+  .reorder-hint{ margin:-8px 0 -8px; font-size:12.5px; color: var(--faint); }
+  .pocket.dragging{ opacity:.4; }
+  .pocket.drop-before{ box-shadow: -7px 0 0 var(--accent); }
+  .pocket.drop-after{ box-shadow: 7px 0 0 var(--accent); }
+  .order-btns{ display:flex; gap:8px; margin-right:auto; flex-wrap:wrap; }
+  .btn:disabled{ opacity:.4; cursor:default; background:transparent; border-color: rgba(27,33,48,0.3); }
   .status{ min-height:18px; font-size:12.5px; color: var(--crimson); }
   .status.ok{ color: var(--teal); }
 
@@ -166,6 +175,18 @@
   .backup-actions{ display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 18px; }
   .sep{ border:none; border-top:1px solid var(--line); margin:4px 0 16px; }
 
+  .dialog.view{ max-width:720px; }
+  .view-body{ display:grid; grid-template-columns: minmax(180px, 280px) 1fr; gap:24px; align-items:start; }
+  .view-img{ aspect-ratio:5/7; border-radius:12px; overflow:hidden; border:1px dashed rgba(27,33,48,.3); background: var(--track); display:flex; align-items:center; justify-content:center; color: var(--faint); font-family: var(--font-mono); font-size:12px; text-align:center; padding:8px; }
+  .view-img img{ width:100%; height:100%; object-fit:contain; display:block; }
+  .view-kicker{ margin:0 0 4px; font-size:12px; color: var(--muted); letter-spacing:.04em; }
+  .view-info h2{ font-size:26px; line-height:1.15; margin:0 0 10px; overflow-wrap:anywhere; text-wrap:balance; }
+  .pill{ display:inline-block; font-family: var(--font-mono); font-size:11.5px; font-weight:600; letter-spacing:.06em; padding:4px 10px; border-radius:99px; color:#fff; background: var(--crimson); }
+  .pill.found{ background: var(--teal); }
+  .facts{ display:grid; grid-template-columns: auto 1fr; gap:8px 16px; margin:14px 0 0; font-size:14px; }
+  .facts dt{ color: var(--faint); font-size:11px; letter-spacing:.06em; text-transform:uppercase; padding-top:2px; }
+  .facts dd{ margin:0; overflow-wrap:anywhere; }
+  @media (max-width: 600px){ .view-body{ grid-template-columns: 1fr; } .view-img{ max-width:260px; } }
   @media (max-width: 520px){
     body{ padding:20px 16px 60px; }
     .totals{ gap:18px; }
@@ -219,6 +240,7 @@
     </div>
   </div>
 
+  <p class="reorder-hint">Drag a card to reorder it, or drop it into another section to move it there. On a phone, open a card and use Move earlier or Move later.</p>
   <div class="status" id="status" role="status"></div>
 
   <main id="gridArea"></main>
@@ -253,6 +275,10 @@
         </div>
       </div>
       <div class="field">
+        <label for="fEra">Era</label>
+        <input type="text" id="fEra" autocomplete="off" placeholder="e.g. WotC">
+      </div>
+      <div class="field">
         <label for="fImgUrl">Image</label>
         <div class="img-row">
           <div class="preview" id="preview" aria-hidden="true"></div>
@@ -276,6 +302,30 @@
         <button type="submit" class="btn primary" id="cardSave">Add to list</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- card preview -->
+<div class="backdrop" id="viewDialog" hidden>
+  <div class="dialog view" role="dialog" aria-modal="true" aria-labelledby="vName">
+    <div class="view-body">
+      <div class="view-img" id="vImg"></div>
+      <div class="view-info">
+        <p class="view-kicker" id="vKicker"></p>
+        <h2 id="vName"></h2>
+        <p><span class="pill" id="vStatus"></span></p>
+        <dl class="facts" id="vFacts"></dl>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <span class="order-btns">
+        <button type="button" class="btn" id="vPrev">Move earlier</button>
+        <button type="button" class="btn" id="vNext">Move later</button>
+      </span>
+      <button type="button" class="btn" id="vClose">Close</button>
+      <button type="button" class="btn" id="vEdit">Edit</button>
+      <button type="button" class="btn primary" id="vToggle">Mark found</button>
+    </div>
   </div>
 </div>
 
@@ -384,6 +434,7 @@
       name: String(c.name || '').slice(0,200),
       set: String(c.set || ''),
       number: String(c.number || ''),
+      era: String(c.era || '').slice(0,60),
       image: String(c.image || ''),
       price: String(c.price || ''),
       notes: String(c.notes || ''),
@@ -477,10 +528,10 @@
   }
 
   function pocket(c){
-    var sleeve = h('div', {class:'sleeve'});
+    var sleeve = h('button', {class:'sleeve', type:'button', 'aria-label':'View details for ' + c.name});
     if (c.found) sleeve.appendChild(h('div', {class:'stamp', text:'FOUND'}));
     if (c.image){
-      var img = h('img', {alt: c.name, loading:'lazy'});
+      var img = h('img', {alt: c.name, loading:'lazy', draggable:'false'});
       img.addEventListener('error', function(){ img.remove(); sleeve.appendChild(document.createTextNode('Image did not load')); });
       img.src = c.image;
       sleeve.appendChild(img);
@@ -489,6 +540,7 @@
     }
     var setLine = (byId(c.collection).setFromSection ? [c.number] : [c.set, c.number]).filter(Boolean).join('  ·  ');
     var meta = h('div', {class:'meta'}, [
+      c.era ? h('span', {class:'era', text:c.era}) : null,
       h('p', {class:'name', text:c.name}),
       setLine ? h('p', {class:'set', text:setLine}) : null,
       c.price ? h('p', {class:'price', text:c.price}) : null,
@@ -511,7 +563,77 @@
       rm.addEventListener('click', function(){ confirmId = c.id; render(); });
       actions = h('div', {class:'acts'}, [tg, ed, rm]);
     }
-    return h('div', {class:'pocket' + (c.found ? ' found' : ''), 'data-id':c.id}, [sleeve, meta, actions]);
+    var box = h('div', {class:'pocket' + (c.found ? ' found' : ''), 'data-id':c.id}, [sleeve, meta, actions]);
+    box.addEventListener('click', function(e){ if (e.target.closest('.acts, .confirm')) return; openPreview(c.id); });
+    box.draggable = true;
+    function clearMarks(){ box.classList.remove('drop-before', 'drop-after'); }
+    function afterHalf(e){ var r = box.getBoundingClientRect(); return e.clientX > r.left + r.width / 2; }
+    box.addEventListener('dragstart', function(e){
+      dragId = c.id;
+      try{ e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); }catch(err){}
+      setTimeout(function(){ box.classList.add('dragging'); }, 0);
+    });
+    box.addEventListener('dragend', function(){ dragId = null; box.classList.remove('dragging'); document.querySelectorAll('.drop-before,.drop-after').forEach(function(x){ x.classList.remove('drop-before','drop-after'); }); });
+    box.addEventListener('dragover', function(e){
+      if (!dragId || dragId === c.id) return;
+      e.preventDefault();
+      var a = afterHalf(e);
+      box.classList.toggle('drop-after', a);
+      box.classList.toggle('drop-before', !a);
+    });
+    box.addEventListener('dragleave', clearMarks);
+    box.addEventListener('drop', function(e){
+      if (!dragId) return;
+      e.preventDefault(); e.stopPropagation();
+      var id = dragId, a = afterHalf(e);
+      dragId = null; clearMarks();
+      moveCard(id, c.id, a);
+    });
+    return box;
+  }
+
+  /* ---------- reordering ---------- */
+  var dragId = null;
+  function findCard(id){ return cards.filter(function(x){ return x.id === id; })[0]; }
+  function effSection(col, c){ return sectionOf(col, c.section) ? c.section : ''; }
+  function applySection(c, col, secId){
+    if (!col.sections) return;
+    c.section = secId;
+    var so = sectionOf(col, secId);
+    if (col.setFromSection && so) c.set = so.name;
+  }
+  function moveCard(id, targetId, after){
+    var c = findCard(id), t = findCard(targetId), col = byId(current);
+    if (!c || !t || c === t) return;
+    cards.splice(cards.indexOf(c), 1);
+    cards.splice(cards.indexOf(t) + (after ? 1 : 0), 0, c);
+    applySection(c, col, effSection(col, t));
+    save(); render();
+  }
+  function dropAtEnd(id, secId){
+    var c = findCard(id), col = byId(current);
+    if (!c) return;
+    var peers = cards.filter(function(x){ return x !== c && x.collection === current && (!col.sections || effSection(col, x) === secId); });
+    cards.splice(cards.indexOf(c), 1);
+    if (peers.length) cards.splice(cards.indexOf(peers[peers.length - 1]) + 1, 0, c); else cards.unshift(c);
+    applySection(c, col, secId);
+    save(); render();
+  }
+  function enableEndDrop(el, secId){
+    el.addEventListener('dragover', function(e){ if (dragId) e.preventDefault(); });
+    el.addEventListener('drop', function(e){ if (!dragId) return; e.preventDefault(); var id = dragId; dragId = null; dropAtEnd(id, secId); });
+  }
+  function stepPeers(c){
+    var col = byId(c.collection);
+    return cards.filter(function(x){ return x.collection === c.collection && effSection(col, x) === effSection(col, c); });
+  }
+  function stepCard(id, dir){
+    var c = findCard(id); if (!c) return;
+    var peers = stepPeers(c), t = peers[peers.indexOf(c) + dir];
+    if (!t) return;
+    var a = cards.indexOf(c), b = cards.indexOf(t);
+    cards[a] = t; cards[b] = c;
+    save(); render();
   }
 
   function cardGrid(list){
@@ -530,10 +652,9 @@
     var list = all.filter(function(c){
       if (filter === 'hunting' && c.found) return false;
       if (filter === 'found' && !c.found) return false;
-      if (q && (c.name + ' ' + c.set + ' ' + c.number + ' ' + c.notes).toLowerCase().indexOf(q) < 0) return false;
+      if (q && (c.name + ' ' + c.set + ' ' + c.number + ' ' + c.era + ' ' + c.notes).toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
-    list.sort(function(a,b){ return b.addedAt - a.addedAt; });
 
     if (!col.sections){
       if (!all.length){
@@ -547,7 +668,9 @@
         return;
       }
       if (!list.length){ area.appendChild(noMatch()); return; }
-      area.appendChild(cardGrid(list));
+      var g1 = cardGrid(list);
+      enableEndDrop(g1, '');
+      area.appendChild(g1);
       return;
     }
 
@@ -570,7 +693,9 @@
         g.id ? addBtn : null
       ]);
       var body = gList.length ? cardGrid(gList) : h('div', {class:'sec-empty', text:'No cards in ' + g.name + ' yet.'});
-      area.appendChild(h('section', {class:'sec', 'aria-label':g.name}, [head, g.desc ? h('p', {class:'sec-desc', text:g.desc}) : null, body]));
+      var secEl = h('section', {class:'sec', 'aria-label':g.name}, [head, g.desc ? h('p', {class:'sec-desc', text:g.desc}) : null, body]);
+      enableEndDrop(secEl, g.id);
+      area.appendChild(secEl);
     });
     if (!shown) area.appendChild(noMatch());
   }
@@ -639,6 +764,7 @@
     $('fName').value = c ? c.name : '';
     $('fSet').value = c ? c.set : '';
     $('fNumber').value = c ? c.number : '';
+    $('fEra').value = c ? c.era : '';
     $('fPrice').value = c ? c.price : '';
     $('fNotes').value = c ? c.notes : '';
     $('fImgFile').value = '';
@@ -699,6 +825,7 @@
       name: name,
       set: (chosen.setFromSection && secObj) ? secObj.name : $('fSet').value.trim(),
       number: $('fNumber').value.trim(),
+      era: $('fEra').value.trim(),
       image: pendingImage,
       price: $('fPrice').value.trim(),
       notes: $('fNotes').value.trim()
@@ -713,6 +840,55 @@
     closeCard();
     if (landed !== current){ go(landed); } else { render(); }
     if (ok) say(editingId ? 'Changes saved.' : 'Added to ' + byId(landed).name + '.', true);
+  });
+
+  /* ---------- preview ---------- */
+  var viewingId = null;
+  function fillPreview(c){
+    var col = byId(c.collection), sec = sectionOf(col, c.section);
+    $('vKicker').textContent = col.name + (sec ? '  \u00B7  ' + sec.name : '');
+    $('vName').textContent = c.name;
+    var st = $('vStatus');
+    st.textContent = c.found ? 'FOUND' : 'STILL HUNTING';
+    st.className = 'pill' + (c.found ? ' found' : '');
+    var img = $('vImg');
+    img.textContent = '';
+    if (c.image){
+      var i = h('img', {alt:c.name});
+      i.addEventListener('error', function(){ i.remove(); img.textContent = 'Image did not load'; });
+      i.src = c.image;
+      img.appendChild(i);
+    } else { img.textContent = 'No image yet'; }
+    var facts = $('vFacts');
+    facts.textContent = '';
+    [['Set', col.setFromSection ? '' : c.set], ['Number', c.number], ['Era', c.era], ['Target price', c.price], ['Notes', c.notes]].forEach(function(r){
+      if (!r[1]) return;
+      facts.appendChild(h('dt', {text:r[0]}));
+      facts.appendChild(h('dd', {text:r[1]}));
+    });
+    $('vToggle').textContent = c.found ? 'Undo found' : 'Mark found';
+    var peers = stepPeers(c), i = peers.indexOf(c);
+    $('vPrev').disabled = i <= 0;
+    $('vNext').disabled = i < 0 || i >= peers.length - 1;
+  }
+  function openPreview(id){
+    var c = cards.filter(function(x){ return x.id === id; })[0];
+    if (!c) return;
+    viewingId = id;
+    fillPreview(c);
+    $('viewDialog').hidden = false;
+    $('vClose').focus();
+  }
+  function closePreview(){ $('viewDialog').hidden = true; viewingId = null; }
+  $('vClose').addEventListener('click', closePreview);
+  $('viewDialog').addEventListener('mousedown', function(e){ if (e.target === $('viewDialog')) closePreview(); });
+  $('vEdit').addEventListener('click', function(){ var id = viewingId; closePreview(); if (id) openCard(id); });
+  $('vPrev').addEventListener('click', function(){ stepCard(viewingId, -1); var c = findCard(viewingId); if (c) fillPreview(c); });
+  $('vNext').addEventListener('click', function(){ stepCard(viewingId, 1); var c = findCard(viewingId); if (c) fillPreview(c); });
+  $('vToggle').addEventListener('click', function(){
+    var c = cards.filter(function(x){ return x.id === viewingId; })[0];
+    if (!c) return;
+    c.found = !c.found; save(); render(); fillPreview(c);
   });
 
   /* ---------- backup ---------- */
@@ -779,6 +955,7 @@
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Escape') return;
     if (!$('cardDialog').hidden) closeCard();
+    else if (!$('viewDialog').hidden) closePreview();
     else if (!$('backupDialog').hidden) $('backupDialog').hidden = true;
   });
 
