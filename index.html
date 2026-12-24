@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Artemis Pokedex</title>
+<meta name="claude:search" content="A Pokemon TCG want-list gallery. Four tabs hold the sets being chased: Sabrina Vintage, Sabrina Vintage JP, Poliwhirl and Cloyster. Each tab shows card sleeves in a binder-style grid with a progress bar, and a card gets a gold FOUND ribbon when it is marked as acquired. Light bluish off-white look with navy headings, black buttons, a matte crimson count for cards still hunting and a matte teal count for cards found.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Layout: header + stats, a row of four collection tabs, one collection page (progress, controls, sleeve grid). Single dark "binder" theme. */
+  :root{
+    --paper: #EDF0F7;          /* primary: off-white with a blue cast */
+    --surface: #F8F9FD;        /* cards, dialogs, inputs */
+    --track: #DCE1EC;          /* empty progress track, image slots */
+    --navy: #1B2130;           /* secondary: headings, body text, secondary buttons */
+    --black: #0D1017;          /* primary buttons, active tab lining */
+    --black-hover: #2A3142;
+    --accent: #0D1017;         /* colour of the open collection, set from script */
+    --muted: #4A5266;
+    --faint: #5F677C;
+    --crimson: #A02A3D;        /* still hunting (matte) */
+    --teal: #2E7570;           /* found (matte) */
+    --line: rgba(27,33,48,0.16);
+    --font-display: "Fraunces", Georgia, serif;
+    --font-body: "IBM Plex Sans", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    color-scheme: light;
+  }
+  *{ box-sizing: border-box; }
+  html,body{ margin:0; padding:0; }
+  body{
+    background: var(--paper);
+    color: var(--navy);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.45;
+    min-height: 100vh;
+    padding: 28px 20px 80px;
+  }
+  button, input, select, textarea{ font-family: inherit; font-size: inherit; color: inherit; }
+  :focus-visible{ outline: 2px solid var(--black); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce){ *{ transition: none !important; animation: none !important; } }
+
+  .wrap{ max-width: 1180px; margin: 0 auto; display:flex; flex-direction:column; gap: 24px; }
+
+  /* header */
+  .top{ display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:16px; }
+  .top h1{ font-family: var(--font-display); font-weight:700; font-size: clamp(30px,5vw,44px); line-height:1; margin:0; letter-spacing:-0.01em; }
+  .top p{ margin:8px 0 0; color: var(--muted); font-size:14px; max-width: 48ch; }
+  .totals{ display:flex; gap:26px; }
+  .total{ text-align:right; }
+  .total b{ display:block; font-family: var(--font-mono); font-weight:600; font-size:24px; line-height:1; font-variant-numeric: tabular-nums; }
+  .total span{ display:block; margin-top:4px; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color: var(--faint); }
+  .total.found b{ color: var(--teal); }
+  .total.left b{ color: var(--crimson); }
+
+  /* tabs: every tab is a filled block in its collection colour; the selected one is taller and joins the line under the row */
+  .tabs{ display:flex; gap:6px; align-items:flex-end; overflow-x:auto; border-bottom:3px solid var(--accent); scrollbar-width: thin; }
+  .tab{
+    appearance:none; border:none; background: var(--tc); color: var(--paper);
+    border-radius: 10px 10px 0 0; padding: 9px 16px 8px; margin-top: 6px; cursor:pointer; text-align:left;
+    display:flex; flex-direction:column; gap:3px; min-width: 150px; flex: 0 0 auto;
+    transition: filter .15s;
+  }
+  .tab:hover{ filter: brightness(1.18); }
+  .tab .t-name{ font-family: var(--font-display); font-weight:600; font-size:16px; white-space:nowrap; }
+  .tab .t-count{ font-family: var(--font-mono); font-size:11.5px; font-variant-numeric: tabular-nums; color: rgba(237,240,247,0.94); }
+  .tab[aria-selected="true"]{ margin-top:0; padding-top:15px; padding-bottom:11px; }
+  .tab[aria-selected="true"] .t-name{ font-size:17px; }
+  .tab.done .t-count{ font-weight:600; color: var(--paper); }
+
+  /* collection head */
+  .col-head{ display:grid; grid-template-columns: 1fr minmax(220px, 340px); gap: 20px; align-items:end; }
+  .col-head h2{ font-family: var(--font-display); font-weight:600; font-size:26px; margin:0; text-wrap:balance; }
+  .col-head .blurb{ margin:4px 0 0; color: var(--muted); font-size:13.5px; }
+  .progress .p-row{ display:flex; justify-content:space-between; font-family: var(--font-mono); font-size:12px; color: var(--muted); margin-bottom:7px; font-variant-numeric: tabular-nums; }
+  .bar{ height:8px; background: var(--track); border-radius:99px; overflow:hidden; border:1px solid var(--line); }
+  .bar i{ display:block; height:100%; width:0; background: var(--teal); border-radius:99px; transition: width .3s; }
+  .bar.complete i{ background: var(--navy); }
+  @media (max-width: 640px){ .col-head{ grid-template-columns: 1fr; } }
+
+  /* controls */
+  .controls{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; align-items:center; }
+  .seg{ display:flex; background: var(--surface); border:1px solid var(--line); border-radius:10px; padding:3px; gap:3px; }
+  .seg button{ appearance:none; border:none; background:transparent; color: var(--muted); font-weight:600; font-size:13px; padding:7px 13px; border-radius:7px; cursor:pointer; }
+  .seg button:hover{ color: var(--navy); }
+  .seg button[aria-pressed="true"]{ background: var(--black); color: var(--paper); }
+  .right{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .search{ background: var(--surface); border:1px solid var(--line); border-radius:10px; padding:9px 13px; width:190px; }
+  .search::placeholder{ color: var(--faint); }
+  .btn{ appearance:none; border:1px solid rgba(27,33,48,0.3); background: transparent; color: var(--navy); font-weight:600; font-size:13px; padding:9px 14px; border-radius:10px; cursor:pointer; }
+  .btn:hover{ background: rgba(27,33,48,0.06); border-color: var(--navy); }
+  .btn.primary{ background: var(--black); border-color: var(--black); color: var(--paper); font-weight:700; }
+  .btn.primary:hover{ background: var(--black-hover); border-color: var(--black-hover); }
+  .btn.danger{ background: var(--crimson); border-color: var(--crimson); color: #fff; font-weight:700; }
+
+  /* grid */
+  .grid{ display:grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap:20px; }
+  .pocket{ background: var(--surface); border:1px solid var(--line); border-radius:14px; padding:10px; display:flex; flex-direction:column; min-width:0; }
+  .pocket{ box-shadow: 0 1px 2px rgba(27,33,48,0.06); }
+  .pocket:hover{ border-color: rgba(13,16,23,0.4); }
+  .sleeve{
+    position:relative; aspect-ratio: 5/7; border-radius:9px; overflow:hidden;
+    background: repeating-linear-gradient(135deg, rgba(27,33,48,0.05) 0 2px, transparent 2px 10px), var(--track);
+    border:1px dashed rgba(27,33,48,0.3);
+    display:flex; align-items:center; justify-content:center; text-align:center;
+    color: var(--faint); font-family: var(--font-mono); font-size:11px; padding:8px;
+  }
+  .sleeve img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  .pocket.found .sleeve img{ filter: saturate(.8); }
+  .stamp{ position:absolute; z-index:2; top:16px; left:-36px; width:150px; transform: rotate(-38deg); background: var(--teal); color: #fff; font-family: var(--font-mono); font-weight:700; font-size:11px; letter-spacing:.12em; text-align:center; padding:4px 0; box-shadow:0 3px 8px rgba(27,33,48,.3); pointer-events:none; }
+  .meta{ padding:10px 3px 0; flex:1; min-width:0; }
+  .meta .name{ font-family: var(--font-display); font-weight:600; font-size:15px; line-height:1.25; margin:0 0 3px; overflow-wrap:anywhere; }
+  .meta .set{ font-size:12px; color: var(--muted); margin:0 0 5px; overflow-wrap:anywhere; }
+  .meta .price{ font-family: var(--font-mono); font-size:12px; color: var(--teal); margin:0; }
+  .meta .notes{ font-size:12px; color: var(--faint); margin:6px 0 0; overflow-wrap:anywhere; }
+  .acts{ display:flex; gap:6px; margin-top:10px; }
+  .acts .toggle{ flex:1; appearance:none; background:transparent; border:1px solid var(--crimson); color: var(--crimson); font-weight:700; font-size:12px; padding:8px 6px; border-radius:8px; cursor:pointer; }
+  .pocket.found .acts .toggle{ border-color: var(--teal); color: var(--teal); }
+  .acts .toggle:hover{ background: rgba(27,33,48,0.06); }
+  .acts .icon{ appearance:none; width:34px; background:transparent; border:1px solid var(--line); color: var(--faint); border-radius:8px; cursor:pointer; font-size:13px; }
+  .acts .icon:hover{ color: var(--navy); border-color: rgba(27,33,48,0.45); }
+  .confirm{ display:flex; gap:6px; align-items:center; margin-top:10px; font-size:12px; color: var(--muted); }
+  .confirm span{ flex:1; }
+  .confirm button{ appearance:none; border-radius:7px; padding:7px 10px; font-weight:700; font-size:11.5px; cursor:pointer; border:1px solid var(--line); background:transparent; color: var(--muted); }
+  .confirm button.yes{ background: var(--crimson); border-color: var(--crimson); color: #fff; }
+
+  #gridArea{ display:flex; flex-direction:column; gap:34px; }
+  .sec{ display:flex; flex-direction:column; gap:16px; }
+  .sec-head{ display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; border-bottom:2px solid var(--accent); padding-bottom:9px; }
+  .sec-head h3{ font-family: var(--font-display); font-weight:600; font-size:19px; margin:0; }
+  .sec-head .sc{ font-family: var(--font-mono); font-size:12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sec-head .sc.done{ color: var(--teal); }
+  .sec-head .sm{ font-size:12px; color: var(--faint); }
+  .sec-desc{ margin:-4px 0 2px; max-width:78ch; font-size:13.5px; line-height:1.55; color: var(--muted); }
+  .sec-head .btn{ margin-left:auto; padding:6px 11px; font-size:12px; }
+  .sec-empty{ border:1px dashed var(--line); border-radius:12px; padding:18px; color: var(--faint); font-size:13.5px; }
+  .empty{ text-align:center; padding:70px 20px; border:1px dashed var(--line); border-radius:16px; color: var(--muted); }
+  .empty h3{ font-family: var(--font-display); font-weight:600; font-size:20px; color: var(--navy); margin:0 0 6px; }
+  .empty p{ margin:0 auto 16px; max-width:42ch; font-size:14px; }
+
+  .status{ min-height:18px; font-size:12.5px; color: var(--crimson); }
+  .status.ok{ color: var(--teal); }
+
+  /* dialogs */
+  .backdrop{ position:fixed; inset:0; background: rgba(27,33,48,.5); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50; }
+  .backdrop[hidden]{ display:none; }
+  .dialog{ background: var(--surface); border:1px solid var(--line); border-radius:16px; padding:24px; width:100%; max-width:440px; max-height:92vh; overflow-y:auto; }
+  .dialog h2{ font-family: var(--font-display); font-size:21px; margin:0 0 4px; }
+  .dialog .sub{ color: var(--muted); font-size:13px; margin:0 0 18px; }
+  .field{ margin-bottom:13px; }
+  .field label{ display:block; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color: var(--faint); margin-bottom:6px; }
+  .field input[type=text], .field select, .field textarea{ width:100%; background: var(--paper); border:1px solid var(--line); border-radius:9px; padding:10px 12px; }
+  .field textarea{ resize:vertical; min-height:64px; }
+  .row2{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .row2.one{ grid-template-columns: 1fr; }
+  .img-row{ display:flex; gap:12px; align-items:flex-start; }
+  .preview{ width:64px; aspect-ratio:5/7; flex:0 0 auto; border-radius:6px; border:1px dashed rgba(27,33,48,.3); background: var(--track); overflow:hidden; }
+  .preview img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .img-inputs{ flex:1; min-width:0; display:flex; flex-direction:column; gap:8px; }
+  .hint{ font-size:12px; color: var(--faint); margin:0; }
+  .dialog-actions{ display:flex; justify-content:flex-end; gap:10px; margin-top:18px; }
+  .backup-box{ width:100%; height:110px; background: var(--paper); border:1px solid var(--line); border-radius:9px; padding:10px; font-family: var(--font-mono); font-size:11.5px; resize:vertical; }
+  .backup-actions{ display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 18px; }
+  .sep{ border:none; border-top:1px solid var(--line); margin:4px 0 16px; }
+
+  @media (max-width: 520px){
+    body{ padding:20px 16px 60px; }
+    .totals{ gap:18px; }
+    .total{ text-align:left; }
+    .search{ width:100%; }
+    .right{ width:100%; }
+    .right .btn.primary{ margin-left:auto; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <h1>The Artemis Pokedex</h1>
+      <p>Pokemon TCG gallery of vintage Sabrina, Poliwhirl, and Cloyster cards.</p>
+    </div>
+    <div class="totals" aria-label="Totals across all collections">
+      <div class="total"><b id="tAll">0</b><span>On the list</span></div>
+      <div class="total left"><b id="tLeft">0</b><span>Still hunting</span></div>
+      <div class="total found"><b id="tFound">0</b><span>Found</span></div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Collections"></nav>
+
+  <section aria-live="polite">
+    <div class="col-head">
+      <div>
+        <h2 id="colName"></h2>
+        <p class="blurb" id="colBlurb"></p>
+      </div>
+      <div class="progress">
+        <div class="p-row"><span id="pLabel"></span><span id="pPct"></span></div>
+        <div class="bar" id="pBar"><i id="pFill"></i></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Show">
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="hunting" aria-pressed="false">Still hunting</button>
+      <button type="button" data-filter="found" aria-pressed="false">Found</button>
+    </div>
+    <div class="right">
+      <input type="text" class="search" id="search" placeholder="Search this collection" aria-label="Search this collection" autocomplete="off">
+      <button type="button" class="btn" id="backupBtn">Backup</button>
+      <button type="button" class="btn primary" id="addBtn">Add card</button>
+    </div>
+  </div>
+
+  <div class="status" id="status" role="status"></div>
+
+  <main id="gridArea"></main>
+</div>
+
+<!-- add / edit dialog -->
+<div class="backdrop" id="cardDialog" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <h2 id="dlgTitle">Add a card</h2>
+    <p class="sub">A name is enough. Everything else can be filled in later.</p>
+    <form id="cardForm">
+      <div class="field">
+        <label for="fCollection">Collection</label>
+        <select id="fCollection"></select>
+      </div>
+      <div class="field" id="sectionField">
+        <label for="fSection">Section</label>
+        <select id="fSection"></select>
+      </div>
+      <div class="field">
+        <label for="fName">Card name</label>
+        <input type="text" id="fName" required autocomplete="off" placeholder="e.g. Sabrina's Abra">
+      </div>
+      <div class="row2" id="setRow">
+        <div class="field" id="setField">
+          <label for="fSet">Set</label>
+          <input type="text" id="fSet" autocomplete="off" placeholder="e.g. Gym Heroes">
+        </div>
+        <div class="field">
+          <label for="fNumber">Card number</label>
+          <input type="text" id="fNumber" autocomplete="off" placeholder="e.g. 96/132">
+        </div>
+      </div>
+      <div class="field">
+        <label for="fImgUrl">Image</label>
+        <div class="img-row">
+          <div class="preview" id="preview" aria-hidden="true"></div>
+          <div class="img-inputs">
+            <input type="file" id="fImgFile" accept="image/*" aria-label="Upload an image from this device">
+            <input type="text" id="fImgUrl" autocomplete="off" placeholder="or paste an image link" aria-label="Image link">
+            <p class="hint">Uploaded photos are shrunk and kept in this browser.</p>
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label for="fPrice">Target price</label>
+        <input type="text" id="fPrice" autocomplete="off" placeholder="e.g. PHP 2,500">
+      </div>
+      <div class="field">
+        <label for="fNotes">Notes</label>
+        <textarea id="fNotes" placeholder="Condition, seller, grade to look for"></textarea>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="cardCancel">Cancel</button>
+        <button type="submit" class="btn primary" id="cardSave">Add to list</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- backup dialog -->
+<div class="backdrop" id="backupDialog" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bkTitle">
+    <h2 id="bkTitle">Backup and restore</h2>
+    <p class="sub">Your list lives in this browser. Save a copy now and then, or use it to move the list to another device.</p>
+    <div class="field">
+      <label for="bkOut">Your list as text</label>
+      <textarea class="backup-box" id="bkOut" readonly></textarea>
+    </div>
+    <div class="backup-actions">
+      <button type="button" class="btn" id="bkCopy">Copy</button>
+      <button type="button" class="btn" id="bkDownload">Download file</button>
+    </div>
+    <hr class="sep">
+    <div class="field">
+      <label for="bkIn">Restore from a backup</label>
+      <textarea class="backup-box" id="bkIn" placeholder="Paste a backup here, or choose a backup file below"></textarea>
+    </div>
+    <div class="field">
+      <input type="file" id="bkFile" accept="application/json,.json" aria-label="Choose a backup file">
+    </div>
+    <p class="hint" id="bkMsg" role="status">Restoring adds cards that are not already on the list. Nothing is deleted.</p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="bkClose">Close</button>
+      <button type="button" class="btn primary" id="bkRestore">Restore</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* A collection with `sections` is split into labelled groups inside its tab.
+     `match` is a lowercase word used once to sort older cards into a section by their text. */
+  var ERAS = [
+    { id:'vintage', name:'Vintage (1999\u20132003)', meta:'WotC', desc:"The foundational years of the English Pok\u00E9mon TCG, produced and distributed by Wizards of the Coast (WotC). These sets establish the original card layout with yellow borders and include Base Set, Fossil, Gym Heroes, Neo Discovery, and the e-Card series (Expedition and Skyridge). This is the only era featuring 1st Edition, Shadowless, and Unlimited print run variations." },
+    { id:'mid', name:'Mid-Era (2003\u20132016)', meta:'EX to XY', desc:"The transitional period following The Pok\u00E9mon Company's assumption of English publishing rights. Spanning the EX, Diamond & Pearl, HeartGold & SoulSilver, and XY series, this era introduced major mechanical shifts such as Delta Species (\u03B4) typings and modern foil patterns. While not as old as WotC releases, these cards have been out of print for over a decade and are increasingly scarce in standard local bulk." },
+    { id:'modern', name:'Modern (2017\u2013Present)', meta:'Sun & Moon onward', desc:"The contemporary era encompassing Sun & Moon, Sword & Shield, and Scarlet & Violet. Characterized by significantly higher print volumes, revised card templates, and the introduction of specialized Secret Rare tiers \u2014 including Illustration Rares (IR) and Special Illustration Rares (SIR). Standard commons and uncommons from this era are widely accessible, while value concentrates in full-art chase cards." }
+  ];
+
+  /* A collection with `sections` is split into labelled groups inside its tab.
+     `match` is a lowercase word used once to sort older cards into a section by their text.
+     `setFromSection` means the section is the set, so the form has no separate Set field. */
+  var COLLECTIONS = [
+    { id:'sabrina', name:'Sabrina', color:'#5A3E7C', blurb:'Gym Heroes and Gym Challenge', setFromSection:true, sections:[
+      { id:'gym-heroes', name:'Gym Heroes', meta:'English \u00B7 2000', match:'heroes',
+        desc:"The first of two Wizards of the Coast expansions centered on Kanto Gym Leaders and their signature Pok\u00E9mon. It introduced Trainer-owned Pok\u00E9mon (e.g., Sabrina's Gengar, Sabrina's Haunter), featuring the Gym Leader's portrait in the bottom-right corner of the art box." },
+      { id:'gym-challenge', name:'Gym Challenge', meta:'English \u00B7 2000', match:'challenge',
+        desc:"The direct follow-up expansion that rounded out the remaining Kanto Gym Leader rosters and introduced their signature Trainer cards, Stadium cards (Saffron City Gym), and additional Psychic-type variants for Sabrina \u2014 including her iconic Alakazam Holo and non-holo Gengar." }
+    ]},
+    { id:'natsume', name:'Natsume', color:'#7B4F9A', blurb:'Yamabuki City Gym and Challenge from the Darkness', setFromSection:true, sections:[
+      { id:'yamabuki', name:'Yamabuki City Gym Deck', meta:'Japanese \u00B7 1999', match:'yamabuki',
+        desc:"A pre-constructed Japanese theme deck built specifically around Sabrina's Psychic-type Saffron City Gym. It featured exclusive prints and early versions of several of her core Pok\u00E9mon (such as Sabrina's Abra, Haunter, Jynx, and Drowzee) alongside Saffron City Gym, many of which were later folded into English Gym Heroes and Gym Challenge booster packs." },
+      { id:'darkness', name:'Challenge from the Darkness', meta:'Japanese \u00B7 1999', match:'darkness',
+        desc:"Yami kara no Ch\u014Dsen. The second main Japanese Gym-series booster expansion, which served as the primary source pool for cards later split across both English Gym Heroes and Gym Challenge. Unlike the English sets, cards in this release do not carry sequential set numbers; instead, they are indexed by their National Pok\u00E9dex number. It also contains uncensored original artwork, most notably the graveyard background on Sabrina's Gengar and Sabrina's Gaze." }
+    ]},
+    { id:'poliwhirl', name:'Poliwhirl', color:'#2B5C9E', blurb:'Every Poliwhirl on the list, by era', sections: ERAS },
+    { id:'cloyster',  name:'Cloyster',  color:'#0D1017', blurb:'Every Cloyster on the list, by era', sections: ERAS }
+  ];
+  var ALIASES = { 'sabrina-vintage':'sabrina', 'sabrina-jp':'natsume' };
+  var KEY = 'card-hunt-v2';
+  var LEGACY_KEY = 'wishlist-cards';
+  var TAB_KEY = 'card-hunt-tab';
+
+  var cards = [];
+  var current = COLLECTIONS[0].id;
+  var filter = 'all';
+  var query = '';
+  var confirmId = null;
+  var editingId = null;
+  var pendingImage = '';   // image for the card in the dialog (data URL or link)
+
+  function $(id){ return document.getElementById(id); }
+  function byId(id){ id = ALIASES[id] || id; for (var i=0;i<COLLECTIONS.length;i++) if (COLLECTIONS[i].id===id) return COLLECTIONS[i]; return null; }
+  function sectionOf(col, id){ if (!col || !col.sections) return null; for (var i=0;i<col.sections.length;i++) if (col.sections[i].id===id) return col.sections[i]; return null; }
+  function guessSection(col, c){
+    if (!col || !col.sections) return '';
+    var text = (String(c.set||'') + ' ' + String(c.name||'') + ' ' + String(c.notes||'')).toLowerCase();
+    for (var i=0;i<col.sections.length;i++) if (col.sections[i].match && text.indexOf(col.sections[i].match) >= 0) return col.sections[i].id;
+    return '';
+  }
+  function uid(){ return 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,8); }
+  function h(tag, attrs, kids){
+    var e = document.createElement(tag);
+    if (attrs) for (var k in attrs){
+      if (k==='text') e.textContent = attrs[k];
+      else if (k==='class') e.className = attrs[k];
+      else e.setAttribute(k, attrs[k]);
+    }
+    (kids||[]).forEach(function(c){ if (c) e.appendChild(c); });
+    return e;
+  }
+
+  /* ---------- storage ---------- */
+  function normalise(c, fallbackCollection){
+    var col = byId(c.collection) || byId(fallbackCollection);
+    var sec = sectionOf(col, String(c.section || '')) ? String(c.section) : guessSection(col, c);
+    return {
+      id: String(c.id || uid()),
+      collection: col.id,
+      section: sec,
+      name: String(c.name || '').slice(0,200),
+      set: String(c.set || ''),
+      number: String(c.number || ''),
+      image: String(c.image || ''),
+      price: String(c.price || ''),
+      notes: String(c.notes || ''),
+      found: !!c.found,
+      addedAt: Number(c.addedAt) || Date.now()
+    };
+  }
+  function load(){
+    var raw = null, legacy = false;
+    try{
+      raw = localStorage.getItem(KEY);
+      if (raw === null){ raw = localStorage.getItem(LEGACY_KEY); legacy = raw !== null; }
+    }catch(e){ raw = null; }
+    if (raw){
+      try{
+        var arr = JSON.parse(raw);
+        if (Array.isArray(arr)) cards = arr.filter(function(c){ return c && c.name; }).map(function(c){ return normalise(c, COLLECTIONS[0].id); });
+      }catch(e){ cards = []; }
+    }
+    if (legacy && cards.length) save();
+  }
+  function save(){
+    try{
+      localStorage.setItem(KEY, JSON.stringify(cards));
+      return true;
+    }catch(e){
+      say('Could not save. This browser may be out of space or blocking storage. Use Backup to keep a copy.', false);
+      return false;
+    }
+  }
+  var statusTimer;
+  function say(msg, ok){
+    var s = $('status');
+    s.textContent = msg;
+    s.className = 'status' + (ok ? ' ok' : '');
+    clearTimeout(statusTimer);
+    if (ok) statusTimer = setTimeout(function(){ s.textContent=''; }, 3500);
+  }
+
+  /* ---------- rendering ---------- */
+  function counts(collectionId){
+    var list = cards.filter(function(c){ return c.collection === collectionId; });
+    var f = list.filter(function(c){ return c.found; }).length;
+    return { total:list.length, found:f };
+  }
+
+  function renderTabs(){
+    var nav = $('tabs');
+    nav.textContent = '';
+    COLLECTIONS.forEach(function(col){
+      var n = counts(col.id);
+      var done = n.total > 0 && n.found === n.total;
+      var b = h('button', {
+        type:'button', role:'tab', id:'tab-'+col.id,
+        'aria-selected': col.id === current ? 'true' : 'false',
+        tabindex: col.id === current ? '0' : '-1',
+        class: 'tab' + (done ? ' done' : '')
+      }, [
+        h('span', {class:'t-name', text: col.name}),
+        h('span', {class:'t-count', text: !n.total ? 'Empty' : (done ? 'Complete, ' + n.total + (n.total === 1 ? ' card' : ' cards') : n.found + ' of ' + n.total + ' found')})
+      ]);
+      b.style.setProperty('--tc', col.color);
+      b.addEventListener('click', function(){ go(col.id); });
+      b.addEventListener('keydown', function(e){
+        var i = COLLECTIONS.indexOf(col), j = null;
+        if (e.key === 'ArrowRight') j = (i+1) % COLLECTIONS.length;
+        if (e.key === 'ArrowLeft') j = (i-1+COLLECTIONS.length) % COLLECTIONS.length;
+        if (j !== null){ e.preventDefault(); go(COLLECTIONS[j].id); $('tab-'+COLLECTIONS[j].id).focus(); }
+      });
+      nav.appendChild(b);
+    });
+  }
+
+  function renderHead(){
+    var col = byId(current), n = counts(current);
+    document.documentElement.style.setProperty('--accent', col.color);
+    $('colName').textContent = col.name;
+    $('colBlurb').textContent = col.blurb;
+    $('pLabel').textContent = n.total ? (n.found + ' of ' + n.total + ' found') : 'No cards yet';
+    var pct = n.total ? Math.round(n.found / n.total * 100) : 0;
+    $('pPct').textContent = n.total && n.found === n.total ? 'Set complete' : pct + '%';
+    $('pFill').style.width = pct + '%';
+    $('pBar').className = 'bar' + (n.total && n.found === n.total ? ' complete' : '');
+  }
+
+  function renderTotals(){
+    var f = cards.filter(function(c){ return c.found; }).length;
+    $('tAll').textContent = cards.length;
+    $('tFound').textContent = f;
+    $('tLeft').textContent = cards.length - f;
+  }
+
+  function pocket(c){
+    var sleeve = h('div', {class:'sleeve'});
+    if (c.found) sleeve.appendChild(h('div', {class:'stamp', text:'FOUND'}));
+    if (c.image){
+      var img = h('img', {alt: c.name, loading:'lazy'});
+      img.addEventListener('error', function(){ img.remove(); sleeve.appendChild(document.createTextNode('Image did not load')); });
+      img.src = c.image;
+      sleeve.appendChild(img);
+    } else {
+      sleeve.appendChild(document.createTextNode('No image yet'));
+    }
+    var setLine = (byId(c.collection).setFromSection ? [c.number] : [c.set, c.number]).filter(Boolean).join('  ·  ');
+    var meta = h('div', {class:'meta'}, [
+      h('p', {class:'name', text:c.name}),
+      setLine ? h('p', {class:'set', text:setLine}) : null,
+      c.price ? h('p', {class:'price', text:c.price}) : null,
+      c.notes ? h('p', {class:'notes', text:c.notes}) : null
+    ]);
+    var actions;
+    if (confirmId === c.id){
+      var yes = h('button', {type:'button', class:'yes', text:'Remove'});
+      var no = h('button', {type:'button', text:'Keep'});
+      yes.addEventListener('click', function(){ cards = cards.filter(function(x){ return x.id !== c.id; }); confirmId = null; save(); render(); });
+      no.addEventListener('click', function(){ confirmId = null; render(); });
+      actions = h('div', {class:'confirm'}, [h('span', {text:'Remove this card?'}), yes, no]);
+    } else {
+      var tg = h('button', {type:'button', class:'toggle', text: c.found ? 'Undo found' : 'Mark found'});
+      var ed = h('button', {type:'button', class:'icon', 'aria-label':'Edit ' + c.name, title:'Edit', text:'Edit'});
+      var rm = h('button', {type:'button', class:'icon', 'aria-label':'Remove ' + c.name, title:'Remove', text:'\u00D7'});
+      ed.style.width = '44px'; ed.style.fontSize = '12px';
+      tg.addEventListener('click', function(){ c.found = !c.found; save(); render(); });
+      ed.addEventListener('click', function(){ openCard(c.id); });
+      rm.addEventListener('click', function(){ confirmId = c.id; render(); });
+      actions = h('div', {class:'acts'}, [tg, ed, rm]);
+    }
+    return h('div', {class:'pocket' + (c.found ? ' found' : ''), 'data-id':c.id}, [sleeve, meta, actions]);
+  }
+
+  function cardGrid(list){
+    var grid = h('div', {class:'grid'});
+    list.forEach(function(c){ grid.appendChild(pocket(c)); });
+    return grid;
+  }
+
+  function renderGrid(){
+    var area = $('gridArea');
+    area.textContent = '';
+    var col = byId(current);
+    var all = cards.filter(function(c){ return c.collection === current; });
+    var q = query.trim().toLowerCase();
+    var filtering = filter !== 'all' || q !== '';
+    var list = all.filter(function(c){
+      if (filter === 'hunting' && c.found) return false;
+      if (filter === 'found' && !c.found) return false;
+      if (q && (c.name + ' ' + c.set + ' ' + c.number + ' ' + c.notes).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    list.sort(function(a,b){ return b.addedAt - a.addedAt; });
+
+    if (!col.sections){
+      if (!all.length){
+        var add = h('button', {type:'button', class:'btn primary', text:'Add the first card'});
+        add.addEventListener('click', function(){ openCard(null); });
+        area.appendChild(h('div', {class:'empty'}, [
+          h('h3', {text:'Nothing in ' + col.name + ' yet'}),
+          h('p', {text:'Add the cards you still need for this collection. A name and a picture are enough to start.'}),
+          add
+        ]));
+        return;
+      }
+      if (!list.length){ area.appendChild(noMatch()); return; }
+      area.appendChild(cardGrid(list));
+      return;
+    }
+
+    var groups = col.sections.slice();
+    if (all.some(function(c){ return !sectionOf(col, c.section); })) groups.push({ id:'', name:'No section' });
+    var shown = 0;
+    groups.forEach(function(g){
+      var gAll = all.filter(function(c){ return (sectionOf(col, c.section) ? c.section : '') === g.id; });
+      var gList = list.filter(function(c){ return (sectionOf(col, c.section) ? c.section : '') === g.id; });
+      if (filtering && !gList.length) return;
+      shown++;
+      var f = gAll.filter(function(c){ return c.found; }).length;
+      var done = gAll.length > 0 && f === gAll.length;
+      var addBtn = h('button', {type:'button', class:'btn', text:'Add card', 'aria-label':'Add a card to ' + g.name});
+      addBtn.addEventListener('click', function(){ openCard(null, g.id); });
+      var head = h('div', {class:'sec-head'}, [
+        h('h3', {text:g.name}),
+        g.meta ? h('span', {class:'sm', text:g.meta}) : null,
+        h('span', {class:'sc' + (done ? ' done' : ''), text: gAll.length ? (f + ' of ' + gAll.length + ' found') : 'Empty'}),
+        g.id ? addBtn : null
+      ]);
+      var body = gList.length ? cardGrid(gList) : h('div', {class:'sec-empty', text:'No cards in ' + g.name + ' yet.'});
+      area.appendChild(h('section', {class:'sec', 'aria-label':g.name}, [head, g.desc ? h('p', {class:'sec-desc', text:g.desc}) : null, body]));
+    });
+    if (!shown) area.appendChild(noMatch());
+  }
+  function noMatch(){
+    return h('div', {class:'empty'}, [
+      h('h3', {text:'No cards match'}),
+      h('p', {text:'Change the filter or clear the search to see the rest of this collection.'})
+    ]);
+  }
+
+  function render(){ renderTabs(); renderHead(); renderTotals(); renderGrid(); }
+
+  function go(id){
+    if (!byId(id) || id === current && location.hash === '#'+id){ return; }
+    current = id; confirmId = null;
+    try{ sessionStorage.setItem(TAB_KEY, id); }catch(e){}
+    if (location.hash !== '#'+id){ try{ location.hash = id; }catch(e){} }
+    render();
+  }
+  function fromHash(){
+    var col = byId((location.hash || '').replace('#',''));
+    if (col){ current = col.id; return true; }
+    return false;
+  }
+  window.addEventListener('hashchange', function(){ if (fromHash()){ confirmId = null; render(); } });
+
+  /* ---------- filters + search ---------- */
+  document.querySelectorAll('.seg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      filter = b.getAttribute('data-filter');
+      document.querySelectorAll('.seg button').forEach(function(x){ x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      renderGrid();
+    });
+  });
+  $('search').addEventListener('input', function(e){ query = e.target.value; renderGrid(); });
+
+  /* ---------- add / edit dialog ---------- */
+  function setPreview(src){
+    var p = $('preview');
+    p.textContent = '';
+    if (src){ var i = h('img', {alt:''}); i.src = src; p.appendChild(i); }
+  }
+  function syncSections(preset){
+    var col = byId($('fCollection').value);
+    var has = !!col.sections;
+    $('sectionField').hidden = !has;
+    $('setField').hidden = !!col.setFromSection;
+    $('setRow').className = 'row2' + (col.setFromSection ? ' one' : '');
+    var sel = $('fSection');
+    sel.textContent = '';
+    if (has){
+      col.sections.forEach(function(s){ sel.appendChild(h('option', {value:s.id, text:s.name})); });
+      if (preset && sectionOf(col, preset)) sel.value = preset;
+    }
+  }
+  $('fCollection').addEventListener('change', function(){ syncSections(''); });
+
+  function openCard(id, presetSection){
+    editingId = id;
+    var sel = $('fCollection');
+    sel.textContent = '';
+    COLLECTIONS.forEach(function(c){ sel.appendChild(h('option', {value:c.id, text:c.name})); });
+    var c = id ? cards.filter(function(x){ return x.id === id; })[0] : null;
+    sel.value = c ? c.collection : current;
+    syncSections(c ? c.section : presetSection);
+    $('fName').value = c ? c.name : '';
+    $('fSet').value = c ? c.set : '';
+    $('fNumber').value = c ? c.number : '';
+    $('fPrice').value = c ? c.price : '';
+    $('fNotes').value = c ? c.notes : '';
+    $('fImgFile').value = '';
+    pendingImage = c ? c.image : '';
+    $('fImgUrl').value = pendingImage && pendingImage.indexOf('data:') !== 0 ? pendingImage : '';
+    setPreview(pendingImage);
+    $('dlgTitle').textContent = c ? 'Edit card' : 'Add a card';
+    $('cardSave').textContent = c ? 'Save changes' : 'Add to list';
+    $('cardDialog').hidden = false;
+    $('fName').focus();
+  }
+  function closeCard(){ $('cardDialog').hidden = true; editingId = null; }
+
+  $('addBtn').addEventListener('click', function(){ openCard(null); });
+  $('cardCancel').addEventListener('click', closeCard);
+  $('cardDialog').addEventListener('mousedown', function(e){ if (e.target === $('cardDialog')) closeCard(); });
+
+  $('fImgUrl').addEventListener('input', function(e){
+    pendingImage = e.target.value.trim();
+    $('fImgFile').value = '';
+    setPreview(pendingImage);
+  });
+  $('fImgFile').addEventListener('change', function(e){
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    shrink(f, 520, function(url){
+      if (!url){ say('That file could not be read as an image. Try a JPG or PNG.', false); return; }
+      pendingImage = url;
+      $('fImgUrl').value = '';
+      setPreview(url);
+    });
+  });
+  function shrink(file, maxW, cb){
+    var u = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function(){
+      var s = Math.min(1, maxW / img.naturalWidth);
+      var cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.naturalWidth * s));
+      cv.height = Math.max(1, Math.round(img.naturalHeight * s));
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(u);
+      try{ cb(cv.toDataURL('image/jpeg', 0.82)); }catch(e){ cb(''); }
+    };
+    img.onerror = function(){ URL.revokeObjectURL(u); cb(''); };
+    img.src = u;
+  }
+
+  $('cardForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    var name = $('fName').value.trim();
+    if (!name) return;
+    var chosen = byId($('fCollection').value);
+    var secObj = chosen.sections ? sectionOf(chosen, $('fSection').value) : null;
+    var vals = {
+      collection: chosen.id,
+      section: secObj ? secObj.id : '',
+      name: name,
+      set: (chosen.setFromSection && secObj) ? secObj.name : $('fSet').value.trim(),
+      number: $('fNumber').value.trim(),
+      image: pendingImage,
+      price: $('fPrice').value.trim(),
+      notes: $('fNotes').value.trim()
+    };
+    var landed = vals.collection;
+    if (editingId){
+      cards.forEach(function(c){ if (c.id === editingId) for (var k in vals) c[k] = vals[k]; });
+    } else {
+      cards.unshift(normalise(Object.assign({id: uid(), found:false, addedAt: Date.now()}, vals), vals.collection));
+    }
+    var ok = save();
+    closeCard();
+    if (landed !== current){ go(landed); } else { render(); }
+    if (ok) say(editingId ? 'Changes saved.' : 'Added to ' + byId(landed).name + '.', true);
+  });
+
+  /* ---------- backup ---------- */
+  function backupText(){ return JSON.stringify({app:'card-hunt', version:2, cards:cards}, null, 1); }
+  $('backupBtn').addEventListener('click', function(){
+    $('bkOut').value = backupText();
+    $('bkIn').value = '';
+    $('bkFile').value = '';
+    $('bkMsg').textContent = 'Restoring adds cards that are not already on the list. Nothing is deleted.';
+    $('backupDialog').hidden = false;
+    $('bkOut').focus();
+  });
+  $('bkClose').addEventListener('click', function(){ $('backupDialog').hidden = true; });
+  $('backupDialog').addEventListener('mousedown', function(e){ if (e.target === $('backupDialog')) $('backupDialog').hidden = true; });
+  $('bkCopy').addEventListener('click', function(){
+    var ta = $('bkOut');
+    function fallback(){ ta.focus(); ta.select(); $('bkMsg').textContent = 'Text selected. Press Ctrl+C or Cmd+C to copy it.'; }
+    try{
+      navigator.clipboard.writeText(ta.value).then(function(){ $('bkMsg').textContent = 'Copied. Paste it somewhere safe.'; }, fallback);
+    }catch(e){ fallback(); }
+  });
+  $('bkDownload').addEventListener('click', function(){
+    try{
+      var blob = new Blob([backupText()], {type:'application/json'});
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = 'card-hunt-backup-' + new Date().toISOString().slice(0,10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+      $('bkMsg').textContent = 'If no file appeared, use Copy instead.';
+    }catch(e){ $('bkMsg').textContent = 'Downloads are blocked here. Use Copy instead.'; }
+  });
+  $('bkFile').addEventListener('change', function(e){
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function(){ $('bkIn').value = String(r.result || ''); $('bkMsg').textContent = 'File loaded. Press Restore to add its cards.'; };
+    r.readAsText(f);
+  });
+  $('bkRestore').addEventListener('click', function(){
+    var text = $('bkIn').value.trim();
+    if (!text){ $('bkMsg').textContent = 'Paste a backup or choose a file first.'; return; }
+    var incoming;
+    try{
+      var data = JSON.parse(text);
+      incoming = Array.isArray(data) ? data : data.cards;
+      if (!Array.isArray(incoming)) throw new Error('shape');
+    }catch(err){
+      $('bkMsg').textContent = 'That does not look like a Card Hunt backup. Check that you pasted the whole text.';
+      return;
+    }
+    var have = {};
+    cards.forEach(function(c){ have[c.id] = true; });
+    var added = 0;
+    incoming.forEach(function(c){
+      if (c && c.name && c.id && !have[c.id]){ cards.push(normalise(c, COLLECTIONS[0].id)); have[c.id] = true; added++; }
+    });
+    save(); render();
+    $('bkOut').value = backupText();
+    $('bkIn').value = '';
+    $('bkMsg').textContent = added ? ('Added ' + added + ' card' + (added === 1 ? '' : 's') + '.') : 'No new cards in that backup.';
+  });
+
+  document.addEventListener('keydown', function(e){
+    if (e.key !== 'Escape') return;
+    if (!$('cardDialog').hidden) closeCard();
+    else if (!$('backupDialog').hidden) $('backupDialog').hidden = true;
+  });
+
+  /* ---------- start ---------- */
+  load();
+  if (!fromHash()){
+    try{ var t = byId(sessionStorage.getItem(TAB_KEY)); if (t) current = t.id; }catch(e){}
+  }
+  render();
+})();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
